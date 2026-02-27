@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stark Interface</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<style>
+body {
+    margin: 0;
+    overflow: hidden;
+    background: radial-gradient(circle at center, #050510, #000);
+    font-family: Arial, sans-serif;
+    color: cyan;
+}
+
+.window {
+    position: absolute;
+    width: 300px;
+    height: 200px;
+    background: rgba(0, 255, 255, 0.05);
+    border: 1px solid cyan;
+    backdrop-filter: blur(10px);
+    box-shadow: 0 0 20px cyan;
+    padding: 10px;
+    cursor: grab;
+}
+
+#cursor {
+    position: absolute;
+    width: 20px;
+    height: 20px;
+    border: 2px solid cyan;
+    border-radius: 50%;
+    pointer-events: none;
+    box-shadow: 0 0 10px cyan;
+}
+#keyboard {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+}
+.key {
+    display: inline-block;
+    padding: 10px;
+    margin: 5px;
+    border: 1px solid cyan;
+    cursor: pointer;
+}
+</style>
+</head>
+<body>
+
+<video id="video" style="display:none;"></video>
+<div id="cursor"></div>
+
+<div class="window" style="top:100px; left:100px;">
+    <h3>Terminal</h3>
+    <input type="text" id="input" style="width:100%;">
+</div>
+
+<div class="window" style="top:350px; left:400px;">
+    <h3>Dados</h3>
+    <p>Sistema ativo...</p>
+</div>
+
+<div id="keyboard"></div>
+
+<script>
+const videoElement = document.getElementById("video");
+const cursor = document.getElementById("cursor");
+const input = document.getElementById("input");
+let isPinching = false;
+let activeWindow = null;
+
+const keys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+const keyboard = document.getElementById("keyboard");
+
+keys.forEach(letter => {
+    const key = document.createElement("div");
+    key.className = "key";
+    key.innerText = letter;
+    key.onclick = () => input.value += letter;
+    keyboard.appendChild(key);
+});
+
+function distance(a, b) {
+    return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function onResults(results) {
+    if (!results.multiHandLandmarks) return;
+
+    const landmarks = results.multiHandLandmarks[0];
+
+    const x = landmarks[8].x * window.innerWidth;
+    const y = landmarks[8].y * window.innerHeight;
+
+    cursor.style.left = x + "px";
+    cursor.style.top = y + "px";
+
+    const pinchDistance = distance(landmarks[4], landmarks[8]);
+
+    if (pinchDistance < 0.05) {
+        if (!isPinching) {
+            isPinching = true;
+            handleClick(x, y);
+        }
+    } else {
+        isPinching = false;
+        activeWindow = null;
+    }
+
+    if (isPinching && activeWindow) {
+        activeWindow.style.left = x - 150 + "px";
+        activeWindow.style.top = y - 20 + "px";
+    }
+}
+
+function handleClick(x, y) {
+    const element = document.elementFromPoint(x, y);
+
+    if (element.classList.contains("window")) {
+        activeWindow = element;
+    }
+    if (element.classList.contains("key")) {
+        element.click();
+    }
+}
+
+const hands = new Hands({
+    locateFile: (file) =>
+        `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+});
+
+hands.setOptions({
+    maxNumHands: 1,
+    minDetectionConfidence: 0.7,
+    minTrackingConfidence: 0.7
+});
+
+hands.onResults(onResults);
+
+const camera = new Camera(videoElement, {
+    onFrame: async () => {
+        await hands.send({ image: videoElement });
+    },
+    width: 640,
+    height: 480
+});
+
+camera.start();
+</script>
+
+</body>
+</html>
