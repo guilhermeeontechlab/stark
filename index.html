@@ -1,160 +1,1966 @@
 <!DOCTYPE html>
-<html lang="pt-br">
+<html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Stark Interface</title>
-
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
-
+<title>J.A.R.V.I.S — Hand Interface OS</title>
 <style>
-body {
-    margin: 0;
-    overflow: hidden;
-    background: radial-gradient(circle at center, #050510, #000);
-    font-family: Arial, sans-serif;
-    color: cyan;
+@import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@300;400;500;600;700&family=Orbitron:wght@400;500;700;900&family=Share+Tech+Mono&display=swap');
+
+:root {
+  --bg: #010408;
+  --bg2: #030810;
+  --cyan: #00d4ff;
+  --cyan2: #00ffee;
+  --orange: #ff6b35;
+  --red: #ff1744;
+  --green: #00ff88;
+  --yellow: #ffcc00;
+  --panel: rgba(0, 20, 40, 0.85);
+  --panel-border: rgba(0, 212, 255, 0.25);
+  --panel-glow: 0 0 30px rgba(0, 212, 255, 0.15), inset 0 0 30px rgba(0, 212, 255, 0.05);
+  --text: #b8e8ff;
+  --muted: #3a6080;
+  --font-main: 'Rajdhani', sans-serif;
+  --font-mono: 'Share Tech Mono', monospace;
+  --font-hud: 'Orbitron', sans-serif;
 }
 
-.window {
-    position: absolute;
-    width: 300px;
-    height: 200px;
-    background: rgba(0, 255, 255, 0.05);
-    border: 1px solid cyan;
-    backdrop-filter: blur(10px);
-    box-shadow: 0 0 20px cyan;
-    padding: 10px;
-    cursor: grab;
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  font-family: var(--font-main);
+  color: var(--text);
+  cursor: none;
+  user-select: none;
 }
 
-#cursor {
-    position: absolute;
-    width: 20px;
-    height: 20px;
-    border: 2px solid cyan;
-    border-radius: 50%;
-    pointer-events: none;
-    box-shadow: 0 0 10px cyan;
+/* ═══════════════════════════════════════════
+   BACKGROUND — Hexagonal Grid + Depth
+═══════════════════════════════════════════ */
+#bg-canvas {
+  position: fixed; inset: 0;
+  width: 100%; height: 100%;
+  z-index: 0;
 }
-#keyboard {
-    position: absolute;
-    bottom: 20px;
-    left: 50%;
-    transform: translateX(-50%);
+
+/* scanlines */
+body::after {
+  content: '';
+  position: fixed; inset: 0;
+  background: repeating-linear-gradient(0deg,
+    transparent, transparent 3px,
+    rgba(0,0,0,0.08) 3px, rgba(0,0,0,0.08) 4px);
+  pointer-events: none; z-index: 999;
+  animation: scan 8s linear infinite;
 }
-.key {
-    display: inline-block;
-    padding: 10px;
-    margin: 5px;
-    border: 1px solid cyan;
-    cursor: pointer;
+@keyframes scan {
+  0% { background-position: 0 0; }
+  100% { background-position: 0 100px; }
 }
+
+/* ═══════════════════════════════════════════
+   HAND CURSOR
+═══════════════════════════════════════════ */
+#hand-cursor {
+  position: fixed;
+  width: 20px; height: 20px;
+  pointer-events: none;
+  z-index: 9000;
+  transform: translate(-50%, -50%);
+  transition: transform 0.05s;
+}
+#hand-cursor .ring {
+  position: absolute; inset: 0;
+  border: 1.5px solid var(--cyan);
+  border-radius: 50%;
+  animation: pulse-ring 1.5s ease-in-out infinite;
+}
+#hand-cursor .dot {
+  position: absolute;
+  width: 4px; height: 4px;
+  background: var(--cyan);
+  border-radius: 50%;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 8px var(--cyan), 0 0 20px var(--cyan);
+}
+#hand-cursor.pinching .ring {
+  border-color: var(--orange);
+  animation: none;
+  transform: scale(0.5);
+  border-width: 2px;
+}
+#hand-cursor.pinching .dot {
+  background: var(--orange);
+  box-shadow: 0 0 12px var(--orange), 0 0 30px var(--orange);
+  width: 8px; height: 8px;
+}
+@keyframes pulse-ring {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.4); opacity: 0.5; }
+}
+
+/* Dwell progress ring */
+#dwell-ring {
+  position: fixed;
+  width: 50px; height: 50px;
+  pointer-events: none;
+  z-index: 8999;
+  transform: translate(-50%, -50%);
+  display: none;
+}
+#dwell-ring svg { transform: rotate(-90deg); }
+#dwell-ring circle {
+  fill: none;
+  stroke: var(--cyan);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 138;
+  stroke-dashoffset: 138;
+  transition: stroke-dashoffset 0.1s linear;
+  filter: drop-shadow(0 0 4px var(--cyan));
+}
+
+/* ═══════════════════════════════════════════
+   MAIN HUD — TOP BAR
+═══════════════════════════════════════════ */
+#top-hud {
+  position: fixed; top: 0; left: 0; right: 0;
+  height: 56px;
+  background: linear-gradient(180deg, rgba(0,10,20,0.98) 0%, rgba(0,10,20,0.6) 100%);
+  border-bottom: 1px solid rgba(0, 212, 255, 0.2);
+  display: flex; align-items: center;
+  padding: 0 24px;
+  z-index: 500;
+  gap: 32px;
+}
+
+.hud-logo {
+  font-family: var(--font-hud);
+  font-size: 16px; font-weight: 900;
+  letter-spacing: 6px;
+  color: var(--cyan);
+  text-shadow: 0 0 20px var(--cyan), 0 0 40px rgba(0,212,255,0.3);
+  flex-shrink: 0;
+}
+.hud-logo span { color: var(--orange); }
+
+.hud-divider {
+  width: 1px; height: 24px;
+  background: var(--panel-border);
+}
+
+.hud-stat {
+  display: flex; flex-direction: column;
+  gap: 2px;
+}
+.hud-stat .label {
+  font-size: 9px; letter-spacing: 3px;
+  color: var(--muted); font-family: var(--font-hud);
+  text-transform: uppercase;
+}
+.hud-stat .value {
+  font-size: 14px; font-weight: 600;
+  color: var(--cyan); font-family: var(--font-mono);
+}
+
+.hud-spacer { flex: 1; }
+
+#hud-time {
+  font-family: var(--font-hud);
+  font-size: 22px; font-weight: 700;
+  color: var(--cyan);
+  text-shadow: 0 0 20px var(--cyan);
+  letter-spacing: 4px;
+}
+#hud-date {
+  font-family: var(--font-hud);
+  font-size: 9px; letter-spacing: 3px;
+  color: var(--muted);
+  text-align: right;
+  margin-left: 8px;
+}
+
+/* Gesture status pill */
+#gesture-pill {
+  display: flex; align-items: center; gap: 8px;
+  padding: 4px 14px;
+  border: 1px solid var(--panel-border);
+  background: rgba(0, 212, 255, 0.05);
+  font-size: 11px; letter-spacing: 2px;
+  font-family: var(--font-hud);
+  color: var(--muted);
+  transition: all 0.3s;
+}
+#gesture-pill .dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: all 0.3s;
+}
+#gesture-pill.active {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+#gesture-pill.active .dot {
+  background: var(--cyan);
+  box-shadow: 0 0 8px var(--cyan);
+  animation: blink 0.8s ease-in-out infinite;
+}
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* ═══════════════════════════════════════════
+   CORNER DECORATIONS
+═══════════════════════════════════════════ */
+.hud-corner {
+  position: fixed;
+  width: 80px; height: 80px;
+  z-index: 400; pointer-events: none;
+}
+.hud-corner svg { width: 100%; height: 100%; }
+.corner-tl { top: 60px; left: 0; }
+.corner-tr { top: 60px; right: 0; transform: scaleX(-1); }
+.corner-bl { bottom: 0; left: 0; transform: scaleY(-1); }
+.corner-br { bottom: 0; right: 0; transform: scale(-1,-1); }
+
+/* ═══════════════════════════════════════════
+   DOCK — BOTTOM APP BAR
+═══════════════════════════════════════════ */
+#dock {
+  position: fixed; bottom: 16px;
+  left: 50%; transform: translateX(-50%);
+  display: flex; gap: 8px;
+  background: rgba(0, 10, 25, 0.9);
+  border: 1px solid rgba(0, 212, 255, 0.2);
+  padding: 8px 12px;
+  z-index: 500;
+  backdrop-filter: blur(20px);
+}
+
+.dock-btn {
+  display: flex; flex-direction: column;
+  align-items: center; gap: 4px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition: all 0.25s;
+  font-family: var(--font-main);
+  position: relative;
+}
+.dock-btn:hover, .dock-btn.active {
+  border-color: rgba(0,212,255,0.4);
+  background: rgba(0,212,255,0.05);
+}
+.dock-btn .icon { font-size: 22px; filter: drop-shadow(0 0 8px rgba(0,212,255,0.5)); }
+.dock-btn .name {
+  font-size: 9px; letter-spacing: 2px;
+  color: var(--muted); font-family: var(--font-hud);
+  text-transform: uppercase;
+}
+.dock-btn:hover .name, .dock-btn.active .name { color: var(--cyan); }
+.dock-btn .badge {
+  position: absolute; top: 4px; right: 4px;
+  width: 6px; height: 6px;
+  background: var(--green);
+  border-radius: 50%;
+  box-shadow: 0 0 6px var(--green);
+}
+
+/* ═══════════════════════════════════════════
+   WINDOWS
+═══════════════════════════════════════════ */
+.jarvis-window {
+  position: fixed;
+  min-width: 300px; min-height: 200px;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  box-shadow: var(--panel-glow);
+  display: flex; flex-direction: column;
+  z-index: 100;
+  backdrop-filter: blur(20px);
+  transition: box-shadow 0.3s;
+  overflow: hidden;
+}
+
+.jarvis-window.focused {
+  border-color: rgba(0, 212, 255, 0.5);
+  box-shadow: 0 0 50px rgba(0, 212, 255, 0.2), inset 0 0 30px rgba(0, 212, 255, 0.08);
+  z-index: 200;
+}
+
+.jarvis-window.minimized { display: none; }
+
+/* Window title bar */
+.win-titlebar {
+  display: flex; align-items: center;
+  padding: 0 12px;
+  height: 36px; flex-shrink: 0;
+  background: linear-gradient(90deg, rgba(0,212,255,0.08), rgba(0,212,255,0.02));
+  border-bottom: 1px solid rgba(0,212,255,0.15);
+  gap: 10px;
+  cursor: grab;
+}
+.win-titlebar:active { cursor: grabbing; }
+
+.win-indicator {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: 0 0 8px var(--cyan);
+  animation: pulse-dot 2s ease-in-out infinite;
+  flex-shrink: 0;
+}
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+.win-title {
+  flex: 1;
+  font-family: var(--font-hud);
+  font-size: 10px; letter-spacing: 3px;
+  color: var(--cyan); font-weight: 500;
+  text-transform: uppercase;
+}
+
+.win-controls {
+  display: flex; gap: 6px;
+}
+.win-ctrl {
+  width: 22px; height: 22px;
+  border: 1px solid rgba(0,212,255,0.3);
+  background: transparent;
+  cursor: pointer;
+  font-size: 10px;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--muted); transition: all 0.2s;
+  font-family: var(--font-mono);
+}
+.win-ctrl:hover { border-color: var(--cyan); color: var(--cyan); }
+.win-ctrl.close:hover { border-color: var(--red); color: var(--red); }
+
+/* Resize handle */
+.win-resize {
+  position: absolute; bottom: 0; right: 0;
+  width: 16px; height: 16px;
+  cursor: se-resize;
+  opacity: 0.4;
+}
+.win-resize::before, .win-resize::after {
+  content: '';
+  position: absolute; background: var(--cyan);
+}
+.win-resize::before { width: 10px; height: 1px; bottom: 5px; right: 2px; transform: rotate(-45deg); }
+.win-resize::after { width: 6px; height: 1px; bottom: 3px; right: 2px; transform: rotate(-45deg); }
+
+/* Window content */
+.win-body {
+  flex: 1; overflow: hidden;
+  position: relative;
+}
+
+/* ═══════════════════════════════════════════
+   TERMINAL WINDOW
+═══════════════════════════════════════════ */
+#term-body {
+  padding: 12px;
+  height: 100%;
+  overflow-y: auto;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--green);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0,212,255,0.2) transparent;
+}
+.term-line { display: flex; gap: 8px; flex-wrap: wrap; }
+.term-prompt { color: var(--cyan); flex-shrink: 0; }
+.term-cmd { color: var(--text); }
+.term-output { color: #7ab; padding-left: 16px; width: 100%; }
+.term-output.ok { color: var(--green); }
+.term-output.err { color: var(--red); }
+.term-output.warn { color: var(--yellow); }
+#term-input-line {
+  display: flex; gap: 8px; align-items: center;
+  margin-top: 4px;
+}
+#term-input {
+  background: transparent; border: none; outline: none;
+  font-family: var(--font-mono); font-size: 13px;
+  color: var(--text); flex: 1; caret-color: var(--cyan);
+}
+
+/* ═══════════════════════════════════════════
+   TEXT EDITOR (receives virtual keyboard)
+═══════════════════════════════════════════ */
+#editor-body {
+  display: flex; flex-direction: column; height: 100%;
+}
+#editor-toolbar {
+  display: flex; gap: 6px; padding: 6px 10px;
+  border-bottom: 1px solid rgba(0,212,255,0.1);
+  align-items: center;
+  flex-shrink: 0;
+}
+.editor-tool {
+  padding: 2px 8px;
+  border: 1px solid rgba(0,212,255,0.2);
+  background: transparent;
+  font-size: 11px; font-family: var(--font-hud);
+  letter-spacing: 1px; color: var(--muted);
+  cursor: pointer; transition: all 0.2s;
+}
+.editor-tool:hover { border-color: var(--cyan); color: var(--cyan); }
+#editor-doc {
+  flex: 1;
+  padding: 16px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0,212,255,0.2) transparent;
+  outline: none;
+  min-height: 0;
+}
+#editor-doc:focus { outline: none; }
+#editor-statusbar {
+  padding: 4px 10px;
+  border-top: 1px solid rgba(0,212,255,0.1);
+  display: flex; gap: 16px;
+  font-size: 10px; font-family: var(--font-hud);
+  letter-spacing: 2px; color: var(--muted);
+  flex-shrink: 0;
+}
+
+/* ═══════════════════════════════════════════
+   SYSTEM MONITOR
+═══════════════════════════════════════════ */
+#sysmon-body {
+  padding: 12px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: auto auto 1fr;
+  gap: 10px;
+  height: 100%;
+  overflow: hidden;
+}
+.metric-card {
+  border: 1px solid rgba(0,212,255,0.15);
+  padding: 10px 12px;
+  position: relative;
+  overflow: hidden;
+}
+.metric-card::before {
+  content: '';
+  position: absolute; top: 0; left: 0;
+  width: 3px; height: 100%;
+  background: var(--cyan);
+  box-shadow: 0 0 10px var(--cyan);
+}
+.metric-label {
+  font-family: var(--font-hud);
+  font-size: 9px; letter-spacing: 3px;
+  color: var(--muted); margin-bottom: 6px;
+}
+.metric-value {
+  font-family: var(--font-hud);
+  font-size: 26px; font-weight: 700;
+  color: var(--cyan);
+  text-shadow: 0 0 20px rgba(0,212,255,0.5);
+  line-height: 1;
+}
+.metric-bar {
+  margin-top: 8px;
+  height: 3px; background: rgba(0,212,255,0.1);
+  position: relative; overflow: hidden;
+}
+.metric-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--cyan), var(--cyan2));
+  box-shadow: 0 0 8px var(--cyan);
+  transition: width 0.5s ease;
+}
+.metric-sub {
+  font-family: var(--font-mono);
+  font-size: 10px; color: var(--muted);
+  margin-top: 4px;
+}
+#sysmon-chart-area {
+  grid-column: span 2;
+  border: 1px solid rgba(0,212,255,0.15);
+  padding: 8px;
+  position: relative;
+}
+#sysmon-chart-area canvas { width: 100% !important; height: 100% !important; display: block; }
+
+/* ═══════════════════════════════════════════
+   BROWSER WINDOW
+═══════════════════════════════════════════ */
+#browser-toolbar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba(0,212,255,0.1);
+  flex-shrink: 0;
+}
+.browser-nav-btn {
+  width: 26px; height: 26px;
+  border: 1px solid rgba(0,212,255,0.2);
+  background: transparent;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; font-size: 12px; color: var(--muted);
+  transition: all 0.2s; flex-shrink: 0;
+}
+.browser-nav-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+#browser-url {
+  flex: 1;
+  background: rgba(0,212,255,0.05);
+  border: 1px solid rgba(0,212,255,0.15);
+  padding: 4px 10px;
+  font-family: var(--font-mono);
+  font-size: 12px; color: var(--text);
+  outline: none;
+}
+#browser-frame {
+  width: 100%; height: 100%;
+  border: none;
+  background: #fff;
+}
+
+/* ═══════════════════════════════════════════
+   VIRTUAL KEYBOARD
+═══════════════════════════════════════════ */
+#vkb {
+  position: fixed;
+  bottom: 80px;
+  left: 50%; transform: translateX(-50%);
+  z-index: 600;
+  background: rgba(0, 8, 20, 0.95);
+  border: 1px solid rgba(0, 212, 255, 0.3);
+  padding: 14px 16px 10px;
+  backdrop-filter: blur(30px);
+  box-shadow: 0 0 60px rgba(0,212,255,0.2), 0 0 120px rgba(0,212,255,0.05);
+  display: none;
+  user-select: none;
+}
+#vkb-header {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 10px;
+}
+#vkb-label {
+  font-family: var(--font-hud);
+  font-size: 9px; letter-spacing: 3px;
+  color: var(--muted);
+}
+#vkb-close {
+  font-size: 11px; color: var(--muted);
+  cursor: pointer; padding: 2px 6px;
+  border: 1px solid rgba(255,255,255,0.1);
+  transition: all 0.2s;
+}
+#vkb-close:hover { border-color: var(--red); color: var(--red); }
+.vkb-row {
+  display: flex; gap: 5px; margin-bottom: 5px;
+  justify-content: center;
+}
+.vkb-key {
+  height: 38px;
+  min-width: 36px;
+  padding: 0 8px;
+  border: 1px solid rgba(0,212,255,0.2);
+  background: rgba(0,212,255,0.04);
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--font-hud);
+  font-size: 13px; font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  transition: all 0.15s;
+  position: relative;
+  overflow: hidden;
+}
+.vkb-key.wide { min-width: 70px; }
+.vkb-key.xwide { min-width: 180px; }
+.vkb-key:hover, .vkb-key.hover-active {
+  border-color: var(--cyan);
+  color: var(--cyan);
+  background: rgba(0,212,255,0.1);
+  box-shadow: 0 0 15px rgba(0,212,255,0.2);
+}
+.vkb-key.pressed {
+  background: rgba(0,212,255,0.25);
+  border-color: var(--cyan);
+  transform: scale(0.92);
+  box-shadow: 0 0 20px rgba(0,212,255,0.4);
+}
+/* Dwell progress on key */
+.vkb-key .dwell-progress {
+  position: absolute; bottom: 0; left: 0;
+  height: 2px;
+  background: var(--cyan);
+  width: 0%;
+  box-shadow: 0 0 6px var(--cyan);
+  transition: none;
+}
+.vkb-key.fn-key {
+  color: var(--cyan); font-size: 10px;
+  letter-spacing: 1px;
+  background: rgba(0,212,255,0.07);
+  border-color: rgba(0,212,255,0.25);
+}
+
+/* ═══════════════════════════════════════════
+   CAMERA FEED
+═══════════════════════════════════════════ */
+#cam-container {
+  position: fixed;
+  top: 66px; right: 16px;
+  width: 200px;
+  border: 1px solid rgba(0,212,255,0.25);
+  background: #000;
+  z-index: 490;
+  overflow: hidden;
+  box-shadow: 0 0 30px rgba(0,212,255,0.1);
+}
+#cam-header {
+  padding: 4px 8px;
+  background: rgba(0,10,20,0.9);
+  border-bottom: 1px solid rgba(0,212,255,0.15);
+  font-family: var(--font-hud); font-size: 8px;
+  letter-spacing: 3px; color: var(--muted);
+  display: flex; justify-content: space-between; align-items: center;
+}
+#cam-live-dot {
+  width: 5px; height: 5px;
+  background: var(--red); border-radius: 50%;
+  box-shadow: 0 0 6px var(--red);
+  animation: blink 1s infinite;
+}
+#cam-video {
+  width: 200px; height: 150px;
+  object-fit: cover;
+  transform: scaleX(-1);
+  display: block;
+  filter: brightness(0.75) hue-rotate(170deg) saturate(0.5);
+}
+#cam-overlay-canvas {
+  position: absolute;
+  top: 26px; left: 0;
+  width: 200px; height: 150px;
+  transform: scaleX(-1);
+  pointer-events: none;
+}
+
+/* ═══════════════════════════════════════════
+   NOTIFICATION TOAST
+═══════════════════════════════════════════ */
+#toast-container {
+  position: fixed; top: 66px; left: 50%;
+  transform: translateX(-50%);
+  z-index: 8000;
+  display: flex; flex-direction: column;
+  gap: 8px; pointer-events: none;
+}
+.toast {
+  background: rgba(0,10,25,0.95);
+  border: 1px solid rgba(0,212,255,0.4);
+  padding: 10px 20px;
+  font-family: var(--font-hud);
+  font-size: 11px; letter-spacing: 2px;
+  color: var(--cyan);
+  box-shadow: 0 0 30px rgba(0,212,255,0.2);
+  animation: toast-in 0.3s ease, toast-out 0.3s ease 2.7s forwards;
+  text-align: center;
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes toast-out {
+  from { opacity: 1; }
+  to { opacity: 0; transform: translateY(-10px); }
+}
+
+/* ═══════════════════════════════════════════
+   PERMISSION SCREEN
+═══════════════════════════════════════════ */
+#perm-screen {
+  position: fixed; inset: 0;
+  background: var(--bg);
+  z-index: 10000;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  gap: 28px;
+}
+.perm-arc {
+  position: absolute;
+  border: 1px solid rgba(0,212,255,0.15);
+  border-radius: 50%;
+  animation: rotate-arc 8s linear infinite;
+}
+.perm-arc:nth-child(1) { width: 500px; height: 500px; animation-duration: 12s; }
+.perm-arc:nth-child(2) { width: 380px; height: 380px; animation-direction: reverse; animation-duration: 8s; border-style: dashed; }
+.perm-arc:nth-child(3) { width: 260px; height: 260px; animation-duration: 5s; }
+@keyframes rotate-arc {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.perm-logo {
+  font-family: var(--font-hud);
+  font-size: clamp(28px, 5vw, 52px);
+  font-weight: 900;
+  letter-spacing: 10px;
+  color: var(--cyan);
+  text-shadow: 0 0 40px var(--cyan), 0 0 80px rgba(0,212,255,0.3);
+  position: relative; z-index: 1;
+}
+.perm-logo span { color: var(--orange); }
+.perm-subtitle {
+  font-size: 11px; letter-spacing: 6px;
+  color: var(--muted); font-family: var(--font-hud);
+  text-transform: uppercase; position: relative; z-index: 1;
+}
+.perm-desc {
+  font-size: 14px; line-height: 1.8;
+  color: rgba(180,220,255,0.6);
+  text-align: center; max-width: 420px;
+  font-family: var(--font-mono);
+  position: relative; z-index: 1;
+}
+.perm-features {
+  display: grid; grid-template-columns: 1fr 1fr;
+  gap: 10px; max-width: 480px; width: 100%;
+  position: relative; z-index: 1; padding: 0 20px;
+}
+.perm-feat {
+  border: 1px solid rgba(0,212,255,0.15);
+  padding: 10px 14px;
+  display: flex; align-items: center; gap: 10px;
+}
+.perm-feat .feat-icon { font-size: 20px; }
+.perm-feat .feat-text { font-size: 11px; color: var(--muted); letter-spacing: 1px; line-height: 1.5; }
+.perm-feat .feat-text strong { display: block; color: var(--cyan); letter-spacing: 2px; font-size: 10px; font-family: var(--font-hud); }
+.perm-btn {
+  font-family: var(--font-hud);
+  font-size: 12px; letter-spacing: 5px;
+  padding: 14px 48px;
+  background: transparent;
+  border: 1px solid var(--cyan);
+  color: var(--cyan);
+  cursor: pointer;
+  text-transform: uppercase;
+  transition: all 0.3s;
+  position: relative; z-index: 1;
+  overflow: hidden;
+}
+.perm-btn::before {
+  content: '';
+  position: absolute; inset: 0;
+  background: var(--cyan);
+  transform: translateX(-100%);
+  transition: transform 0.3s; z-index: -1;
+}
+.perm-btn:hover { color: #000; box-shadow: 0 0 40px rgba(0,212,255,0.4); }
+.perm-btn:hover::before { transform: translateX(0); }
+.perm-loading {
+  width: 300px; height: 2px;
+  background: rgba(0,212,255,0.1);
+  position: relative; z-index: 1; overflow: hidden;
+  display: none;
+}
+.perm-loading-bar {
+  height: 100%;
+  background: linear-gradient(90deg, var(--cyan), var(--cyan2));
+  box-shadow: 0 0 10px var(--cyan);
+  width: 0%; transition: width 0.4s ease;
+}
+
+/* ═══════════════════════════════════════════
+   MEDIA PLAYER
+═══════════════════════════════════════════ */
+#player-body {
+  display: flex; flex-direction: column;
+  align-items: center; padding: 16px; gap: 12px;
+  height: 100%;
+}
+.player-art {
+  width: 80px; height: 80px;
+  border: 1px solid rgba(0,212,255,0.2);
+  background: linear-gradient(135deg, #001428, #002244);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 36px;
+  position: relative; overflow: hidden;
+}
+.player-art::after {
+  content: '';
+  position: absolute; inset: 0;
+  background: conic-gradient(from 0deg, transparent 0%, rgba(0,212,255,0.1) 25%, transparent 26%);
+  animation: rotate-arc 3s linear infinite;
+}
+.player-track { text-align: center; }
+.player-track .title { font-size: 14px; font-weight: 600; color: var(--text); }
+.player-track .artist { font-size: 11px; color: var(--muted); letter-spacing: 2px; font-family: var(--font-hud); }
+.player-progress { width: 100%; }
+.player-prog-bar {
+  height: 3px; background: rgba(0,212,255,0.1);
+  position: relative; cursor: pointer;
+}
+.player-prog-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--cyan), var(--cyan2));
+  box-shadow: 0 0 8px var(--cyan);
+  width: 0%;
+  transition: width 0.5s linear;
+}
+.player-times {
+  display: flex; justify-content: space-between;
+  font-family: var(--font-mono); font-size: 10px; color: var(--muted);
+  margin-top: 4px;
+}
+.player-controls {
+  display: flex; gap: 12px; align-items: center;
+}
+.player-btn {
+  width: 32px; height: 32px;
+  border: 1px solid rgba(0,212,255,0.2);
+  background: transparent;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; font-size: 14px; color: var(--muted);
+  transition: all 0.2s;
+}
+.player-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+.player-btn.play {
+  width: 44px; height: 44px;
+  border-color: var(--cyan); color: var(--cyan);
+  font-size: 18px;
+  box-shadow: 0 0 15px rgba(0,212,255,0.2);
+}
+#player-waveform { width: 100%; height: 40px; }
+
+/* ═══════════════════════════════════════════
+   GESTURE GUIDE
+═══════════════════════════════════════════ */
+#guide-body {
+  padding: 14px;
+  overflow-y: auto; height: 100%;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0,212,255,0.2) transparent;
+}
+.guide-item {
+  display: flex; align-items: flex-start; gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(0,212,255,0.08);
+}
+.guide-icon { font-size: 26px; flex-shrink: 0; width: 36px; text-align: center; }
+.guide-text .title { font-size: 13px; font-weight: 600; color: var(--cyan); letter-spacing: 1px; }
+.guide-text .desc { font-size: 11px; color: var(--muted); margin-top: 2px; line-height: 1.5; }
+
+/* ═══════════════════════════════════════════
+   SCROLLBAR
+═══════════════════════════════════════════ */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(0,212,255,0.2); }
+
+/* Window entrance animation */
+@keyframes win-appear {
+  from { opacity: 0; transform: scale(0.95) translateY(10px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+.jarvis-window { animation: win-appear 0.25s ease; }
 </style>
 </head>
 <body>
 
-<video id="video" style="display:none;"></video>
-<div id="cursor"></div>
-
-<div class="window" style="top:100px; left:100px;">
-    <h3>Terminal</h3>
-    <input type="text" id="input" style="width:100%;">
+<!-- Permission Screen -->
+<div id="perm-screen">
+  <div class="perm-arc"></div>
+  <div class="perm-arc"></div>
+  <div class="perm-arc"></div>
+  <div class="perm-logo">J.A.R.V.I.<span>S</span></div>
+  <div class="perm-subtitle">Just A Rather Very Intelligent System</div>
+  <p class="perm-desc">Sistema de interface holográfica controlado por gestos. Nenhum dado é gravado ou enviado.</p>
+  <div class="perm-features">
+    <div class="perm-feat"><div class="feat-icon">✋</div><div class="feat-text"><strong>PINÇA</strong>Arrasta janelas</div></div>
+    <div class="perm-feat"><div class="feat-icon">☝️</div><div class="feat-text"><strong>DEDO</strong>Move cursor</div></div>
+    <div class="perm-feat"><div class="feat-icon">⌨️</div><div class="feat-text"><strong>TECLADO</strong>Digita no ar</div></div>
+    <div class="perm-feat"><div class="feat-icon">👊</div><div class="feat-text"><strong>PUNHO</strong>Minimiza tudo</div></div>
+    <div class="perm-feat"><div class="feat-icon">✌️</div><div class="feat-text"><strong>VITÓRIA</strong>Scroll</div></div>
+    <div class="perm-feat"><div class="feat-icon">🖐️</div><div class="feat-text"><strong>PALMA</strong>Desfaz ação</div></div>
+  </div>
+  <button class="perm-btn" id="perm-start">INICIALIZAR SISTEMA</button>
+  <div class="perm-loading" id="perm-loading">
+    <div class="perm-loading-bar" id="perm-bar"></div>
+  </div>
 </div>
 
-<div class="window" style="top:350px; left:400px;">
-    <h3>Dados</h3>
-    <p>Sistema ativo...</p>
+<!-- BG Canvas -->
+<canvas id="bg-canvas"></canvas>
+
+<!-- Top HUD -->
+<div id="top-hud">
+  <div class="hud-logo">J.A.R.V.I.<span>S</span></div>
+  <div class="hud-divider"></div>
+  <div class="hud-stat">
+    <div class="label">STATUS</div>
+    <div class="value" id="hud-status">ONLINE</div>
+  </div>
+  <div class="hud-divider"></div>
+  <div class="hud-stat">
+    <div class="label">GESTO</div>
+    <div class="value" id="hud-gesture">—</div>
+  </div>
+  <div class="hud-divider"></div>
+  <div class="hud-stat">
+    <div class="label">MÃOS</div>
+    <div class="value" id="hud-hands">0</div>
+  </div>
+  <div class="hud-divider"></div>
+  <div class="hud-stat">
+    <div class="label">FPS</div>
+    <div class="value" id="hud-fps">--</div>
+  </div>
+  <div class="hud-spacer"></div>
+  <div id="gesture-pill">
+    <div class="dot"></div>
+    <span id="gesture-text">AGUARDANDO</span>
+  </div>
+  <div class="hud-divider"></div>
+  <div id="hud-time">00:00:00</div>
+  <div id="hud-date">—</div>
 </div>
 
-<div id="keyboard"></div>
+<!-- Corner decorations -->
+<div class="hud-corner corner-tl">
+  <svg viewBox="0 0 80 80" fill="none"><path d="M0 80 L0 10 Q0 0 10 0 L80 0" stroke="rgba(0,212,255,0.4)" stroke-width="1"/><path d="M0 60 L0 14 Q0 6 6 6 L60 6" stroke="rgba(0,212,255,0.15)" stroke-width="1" stroke-dasharray="4 4"/><circle cx="0" cy="0" r="4" fill="rgba(0,212,255,0.5)"/></svg>
+</div>
+<div class="hud-corner corner-tr">
+  <svg viewBox="0 0 80 80" fill="none"><path d="M0 80 L0 10 Q0 0 10 0 L80 0" stroke="rgba(0,212,255,0.4)" stroke-width="1"/><path d="M0 60 L0 14 Q0 6 6 6 L60 6" stroke="rgba(0,212,255,0.15)" stroke-width="1" stroke-dasharray="4 4"/><circle cx="0" cy="0" r="4" fill="rgba(0,212,255,0.5)"/></svg>
+</div>
+<div class="hud-corner corner-bl">
+  <svg viewBox="0 0 80 80" fill="none"><path d="M0 80 L0 10 Q0 0 10 0 L80 0" stroke="rgba(0,212,255,0.4)" stroke-width="1"/><path d="M0 60 L0 14 Q0 6 6 6 L60 6" stroke="rgba(0,212,255,0.15)" stroke-width="1" stroke-dasharray="4 4"/><circle cx="0" cy="0" r="4" fill="rgba(0,212,255,0.5)"/></svg>
+</div>
+<div class="hud-corner corner-br">
+  <svg viewBox="0 0 80 80" fill="none"><path d="M0 80 L0 10 Q0 0 10 0 L80 0" stroke="rgba(0,212,255,0.4)" stroke-width="1"/><path d="M0 60 L0 14 Q0 6 6 6 L60 6" stroke="rgba(0,212,255,0.15)" stroke-width="1" stroke-dasharray="4 4"/><circle cx="0" cy="0" r="4" fill="rgba(0,212,255,0.5)"/></svg>
+</div>
+
+<!-- Camera feed -->
+<div id="cam-container">
+  <div id="cam-header">
+    <span>CAM-01 / HAND TRACK</span>
+    <div id="cam-live-dot"></div>
+  </div>
+  <video id="cam-video" autoplay muted playsinline></video>
+  <canvas id="cam-overlay-canvas"></canvas>
+</div>
+
+<!-- Windows will be injected here -->
+
+<!-- Dock -->
+<div id="dock">
+  <button class="dock-btn" data-win="terminal" onclick="WM.toggle('terminal')">
+    <div class="badge"></div>
+    <div class="icon">💻</div><div class="name">Terminal</div>
+  </button>
+  <button class="dock-btn" data-win="editor" onclick="WM.toggle('editor')">
+    <div class="icon">📝</div><div class="name">Editor</div>
+  </button>
+  <button class="dock-btn" data-win="sysmon" onclick="WM.toggle('sysmon')">
+    <div class="icon">📊</div><div class="name">Sistema</div>
+  </button>
+  <button class="dock-btn" data-win="browser" onclick="WM.toggle('browser')">
+    <div class="icon">🌐</div><div class="name">Browser</div>
+  </button>
+  <button class="dock-btn" data-win="player" onclick="WM.toggle('player')">
+    <div class="icon">🎵</div><div class="name">Player</div>
+  </button>
+  <button class="dock-btn" data-win="guide" onclick="WM.toggle('guide')">
+    <div class="icon">📖</div><div class="name">Gestos</div>
+  </button>
+</div>
+
+<!-- Hand cursor -->
+<div id="hand-cursor" style="display:none;">
+  <div class="ring"></div>
+  <div class="dot"></div>
+</div>
+
+<!-- Dwell ring -->
+<div id="dwell-ring">
+  <svg viewBox="0 0 50 50" width="50" height="50">
+    <circle cx="25" cy="25" r="22" id="dwell-circle"/>
+  </svg>
+</div>
+
+<!-- Virtual Keyboard -->
+<div id="vkb">
+  <div id="vkb-header">
+    <span id="vkb-label">TECLADO HOLOGRÁFICO — DWELL: 600ms</span>
+    <span id="vkb-close" onclick="VKB.hide()">✕</span>
+  </div>
+  <div id="vkb-rows"></div>
+</div>
+
+<!-- Toast container -->
+<div id="toast-container"></div>
+
+<!-- MediaPipe -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
 
 <script>
-const videoElement = document.getElementById("video");
-const cursor = document.getElementById("cursor");
-const input = document.getElementById("input");
-let isPinching = false;
-let activeWindow = null;
+// ══════════════════════════════════════════════════════════
+// UTILITIES
+// ══════════════════════════════════════════════════════════
+const $ = id => document.getElementById(id);
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 
-const keys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
-const keyboard = document.getElementById("keyboard");
-
-keys.forEach(letter => {
-    const key = document.createElement("div");
-    key.className = "key";
-    key.innerText = letter;
-    key.onclick = () => input.value += letter;
-    keyboard.appendChild(key);
-});
-
-function distance(a, b) {
-    return Math.hypot(a.x - b.x, a.y - b.y);
+function toast(msg, color = 'var(--cyan)') {
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = msg;
+  el.style.borderColor = color;
+  el.style.color = color;
+  $('toast-container').appendChild(el);
+  setTimeout(() => el.remove(), 3200);
 }
 
-function onResults(results) {
-    if (!results.multiHandLandmarks) return;
+// ══════════════════════════════════════════════════════════
+// CLOCK
+// ══════════════════════════════════════════════════════════
+function updateClock() {
+  const now = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  $('hud-time').textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+  const days = ['DOM','SEG','TER','QUA','QUI','SEX','SÁB'];
+  const months = ['JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
+  $('hud-date').innerHTML = `${days[now.getDay()]} ${pad(now.getDate())} ${months[now.getMonth()]} ${now.getFullYear()}`;
+}
+setInterval(updateClock, 1000); updateClock();
 
-    const landmarks = results.multiHandLandmarks[0];
+// ══════════════════════════════════════════════════════════
+// BG CANVAS — Hex Grid + Particles
+// ══════════════════════════════════════════════════════════
+(function initBG() {
+  const c = $('bg-canvas');
+  const ctx = c.getContext('2d');
+  let W, H, particles = [], t = 0;
 
-    const x = landmarks[8].x * window.innerWidth;
-    const y = landmarks[8].y * window.innerHeight;
+  function resize() { W = c.width = window.innerWidth; H = c.height = window.innerHeight; drawGrid(); }
 
-    cursor.style.left = x + "px";
-    cursor.style.top = y + "px";
+  function hex(cx, cy, size) {
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = Math.PI / 3 * i - Math.PI / 6;
+      const x = cx + size * Math.cos(a), y = cy + size * Math.sin(a);
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  }
 
-    const pinchDistance = distance(landmarks[4], landmarks[8]);
+  function drawGrid() {
+    ctx.clearRect(0, 0, W, H);
+    // Radial vignette
+    const vg = ctx.createRadialGradient(W/2, H/2, 0, W/2, H/2, Math.max(W,H)*0.7);
+    vg.addColorStop(0, 'rgba(0,10,25,0.0)');
+    vg.addColorStop(1, 'rgba(1,4,8,0.95)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, W, H);
+    // Hex grid
+    const S = 38, rows = Math.ceil(H / (S * 1.75)) + 2, cols = Math.ceil(W / (S * 1.73)) + 2;
+    ctx.strokeStyle = 'rgba(0, 212, 255, 0.04)';
+    ctx.lineWidth = 0.8;
+    for (let r = -1; r < rows; r++) {
+      for (let cl2 = -1; cl2 < cols; cl2++) {
+        const x = cl2 * S * 1.73 + (r % 2 === 0 ? 0 : S * 0.866);
+        const y = r * S * 1.5;
+        hex(x, y, S - 1);
+        ctx.stroke();
+      }
+    }
+  }
 
-    if (pinchDistance < 0.05) {
-        if (!isPinching) {
-            isPinching = true;
-            handleClick(x, y);
-        }
+  // Floating data particles
+  for (let i = 0; i < 30; i++) {
+    particles.push({
+      x: Math.random() * 1920, y: Math.random() * 1080,
+      vx: (Math.random() - 0.5) * 0.3, vy: -0.1 - Math.random() * 0.3,
+      life: Math.random(), decay: 0.001 + Math.random() * 0.002,
+      size: Math.random() * 2 + 0.5,
+      type: Math.random() > 0.5 ? 'dot' : 'line'
+    });
+  }
+
+  function animateBG() {
+    ctx.clearRect(0, 0, W, H);
+    drawGrid();
+    t += 0.01;
+    particles.forEach((p, i) => {
+      p.x += p.vx; p.y += p.vy; p.life -= p.decay;
+      if (p.life <= 0 || p.y < -10) {
+        p.x = Math.random() * W; p.y = H + 10;
+        p.life = Math.random() * 0.5 + 0.3;
+      }
+      const a = p.life * 0.5;
+      ctx.fillStyle = `rgba(0, 212, 255, ${a})`;
+      if (p.type === 'dot') {
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2); ctx.fill();
+      } else {
+        ctx.fillRect(p.x, p.y, p.size * 0.5, p.size * 6);
+      }
+    });
+    requestAnimationFrame(animateBG);
+  }
+  window.addEventListener('resize', resize); resize(); animateBG();
+})();
+
+// ══════════════════════════════════════════════════════════
+// WINDOW MANAGER
+// ══════════════════════════════════════════════════════════
+const WM = {
+  topZ: 200,
+  windows: {},
+
+  create(id, title, x, y, w, h, bodyHTML, opts = {}) {
+    if (this.windows[id]) { this.show(id); return; }
+    const win = document.createElement('div');
+    win.className = 'jarvis-window';
+    win.id = `win-${id}`;
+    win.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px;z-index:${this.topZ++}`;
+    win.innerHTML = `
+      <div class="win-titlebar" id="tb-${id}">
+        <div class="win-indicator"></div>
+        <div class="win-title">${title}</div>
+        <div class="win-controls">
+          <button class="win-ctrl" onclick="WM.minimize('${id}')" title="Minimizar">−</button>
+          ${opts.noMax ? '' : `<button class="win-ctrl" onclick="WM.maximize('${id}')" title="Maximizar">□</button>`}
+          <button class="win-ctrl close" onclick="WM.close('${id}')" title="Fechar">✕</button>
+        </div>
+      </div>
+      <div class="win-body" id="body-${id}">${bodyHTML}</div>
+      <div class="win-resize" id="rs-${id}"></div>`;
+    document.body.appendChild(win);
+    this.windows[id] = { el: win, minimized: false, prevState: null };
+    this.focus(id);
+    this.initDrag(id);
+    this.initResize(id);
+    const btn = document.querySelector(`[data-win="${id}"]`);
+    if (btn) btn.classList.add('active');
+    return win;
+  },
+
+  show(id) { const w = this.windows[id]; if (!w) return; w.el.style.display = 'flex'; w.minimized = false; this.focus(id); },
+  minimize(id) {
+    const w = this.windows[id]; if (!w) return;
+    w.el.style.display = 'none'; w.minimized = true;
+    const btn = document.querySelector(`[data-win="${id}"]`);
+    if (btn) btn.classList.remove('active');
+  },
+  close(id) {
+    const w = this.windows[id]; if (!w) return;
+    w.el.remove(); delete this.windows[id];
+    const btn = document.querySelector(`[data-win="${id}"]`);
+    if (btn) btn.classList.remove('active');
+  },
+  toggle(id) {
+    if (!this.windows[id]) { APPS.launch(id); return; }
+    const w = this.windows[id];
+    if (w.minimized) { this.show(id); }
+    else { this.minimize(id); }
+  },
+  focus(id) {
+    const w = this.windows[id]; if (!w) return;
+    document.querySelectorAll('.jarvis-window').forEach(el => el.classList.remove('focused'));
+    w.el.classList.add('focused');
+    w.el.style.zIndex = ++this.topZ;
+  },
+  maximize(id) {
+    const w = this.windows[id]; if (!w) return;
+    if (!w.prevState) {
+      w.prevState = { left: w.el.style.left, top: w.el.style.top, width: w.el.style.width, height: w.el.style.height };
+      w.el.style.cssText += `;left:0;top:56px;width:100%;height:calc(100% - 120px);`;
     } else {
-        isPinching = false;
-        activeWindow = null;
+      Object.assign(w.el.style, {left: w.prevState.left, top: w.prevState.top, width: w.prevState.width, height: w.prevState.height});
+      w.prevState = null;
+    }
+  },
+  minimizeAll() {
+    Object.keys(this.windows).forEach(id => this.minimize(id));
+    toast('JANELAS MINIMIZADAS', 'var(--orange)');
+  },
+
+  initDrag(id) {
+    const tb = $(`tb-${id}`), win = $(`win-${id}`);
+    let dragging = false, ox, oy;
+    tb.addEventListener('mousedown', e => {
+      if (e.target.closest('.win-controls')) return;
+      dragging = true; WM.focus(id);
+      ox = e.clientX - win.offsetLeft; oy = e.clientY - win.offsetTop;
+      document.body.style.cursor = 'grabbing';
+    });
+    document.addEventListener('mousemove', e => {
+      if (!dragging) return;
+      win.style.left = clamp(e.clientX - ox, 0, window.innerWidth - win.offsetWidth) + 'px';
+      win.style.top = clamp(e.clientY - oy, 56, window.innerHeight - 80) + 'px';
+    });
+    document.addEventListener('mouseup', () => { dragging = false; document.body.style.cursor = ''; });
+    win.addEventListener('mousedown', () => WM.focus(id));
+  },
+
+  initResize(id) {
+    const rs = $(`rs-${id}`), win = $(`win-${id}`);
+    let resizing = false, sx, sy, sw, sh;
+    rs.addEventListener('mousedown', e => {
+      resizing = true; e.stopPropagation();
+      sx = e.clientX; sy = e.clientY;
+      sw = win.offsetWidth; sh = win.offsetHeight;
+    });
+    document.addEventListener('mousemove', e => {
+      if (!resizing) return;
+      win.style.width = Math.max(280, sw + e.clientX - sx) + 'px';
+      win.style.height = Math.max(180, sh + e.clientY - sy) + 'px';
+    });
+    document.addEventListener('mouseup', () => { resizing = false; });
+  },
+
+  // Hand-driven drag
+  handDrag: null,
+  startHandDrag(id, curX, curY) {
+    const win = this.windows[id];
+    if (!win) return;
+    this.focus(id);
+    this.handDrag = {
+      id, win,
+      offsetX: curX - win.el.offsetLeft,
+      offsetY: curY - win.el.offsetTop
+    };
+  },
+  updateHandDrag(curX, curY) {
+    if (!this.handDrag) return;
+    const { id, win, offsetX, offsetY } = this.handDrag;
+    win.el.style.left = clamp(curX - offsetX, 0, window.innerWidth - win.el.offsetWidth) + 'px';
+    win.el.style.top = clamp(curY - offsetY, 56, window.innerHeight - 80) + 'px';
+  },
+  endHandDrag() { this.handDrag = null; },
+
+  getWindowAtPoint(x, y) {
+    const els = document.elementsFromPoint(x, y);
+    for (const el of els) {
+      const win = el.closest('.jarvis-window');
+      if (win) { const id = win.id.replace('win-', ''); return id; }
+    }
+    return null;
+  },
+  isTitleBar(x, y, winId) {
+    const tb = $(`tb-${winId}`);
+    if (!tb) return false;
+    const r = tb.getBoundingClientRect();
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  }
+};
+
+// ══════════════════════════════════════════════════════════
+// APPS — Window launchers
+// ══════════════════════════════════════════════════════════
+const APPS = {
+  launch(id) {
+    switch (id) {
+      case 'terminal': APPS.terminal(); break;
+      case 'editor':   APPS.editor();   break;
+      case 'sysmon':   APPS.sysmon();   break;
+      case 'browser':  APPS.browser();  break;
+      case 'player':   APPS.player();   break;
+      case 'guide':    APPS.guide();    break;
+    }
+  },
+
+  terminal() {
+    const body = `
+      <div id="term-body">
+        <div class="term-line"><span class="term-output ok">J.A.R.V.I.S Terminal v2.0 — Digite 'help' para comandos</span></div>
+        <div class="term-line"><span class="term-output ok">Sistema inicializado. Todos os módulos online.</span></div>
+        <div id="term-lines"></div>
+        <div id="term-input-line">
+          <span class="term-prompt">jarvis@os:~$</span>
+          <input id="term-input" autocomplete="off" spellcheck="false" placeholder="_"/>
+        </div>
+      </div>`;
+    WM.create('terminal', '◈ TERMINAL', 40, 80, 520, 360, body);
+    const input = $('term-input');
+    if (input) {
+      input.addEventListener('keydown', e => { if (e.key === 'Enter') APPS.runCmd(input.value.trim()); });
+      setTimeout(() => input.focus(), 100);
+    }
+  },
+
+  runCmd(cmd) {
+    const lines = $('term-lines'); const input = $('term-input');
+    if (!lines || !input) return;
+    const addLine = (txt, cls = '') => {
+      const d = document.createElement('div');
+      d.className = 'term-line';
+      d.innerHTML = cls ? `<span class="term-output ${cls}">${txt}</span>` : `<span class="term-prompt">jarvis@os:~$</span><span class="term-cmd">${txt}</span>`;
+      lines.appendChild(d);
+      $('term-body').scrollTop = 99999;
+    };
+    addLine(cmd);
+    const responses = {
+      'help': () => { ['status','sysinfo','clear','date','whoami','matrix','ping','scan','shutdown'].forEach(c => addLine(`  ${c}`, 'ok')); },
+      'status': () => addLine('✓ Todos os sistemas operacionais. Câmera: ATIVA. Hand Tracking: ONLINE.', 'ok'),
+      'sysinfo': () => { addLine(`CPU: ${Math.round(50+Math.random()*30)}% — RAM: ${Math.round(40+Math.random()*40)}% — NET: ${Math.round(Math.random()*100)}ms`, ''); addLine(`GPU: RTX HOLOGRAPHIC — RES: ${window.innerWidth}x${window.innerHeight}`, 'ok'); },
+      'clear': () => { lines.innerHTML = ''; },
+      'date': () => addLine(new Date().toLocaleString('pt-BR'), 'ok'),
+      'whoami': () => addLine('stark@jarvis — NÍVEL DE ACESSO: MÁXIMO', 'ok'),
+      'matrix': () => { for(let i=0;i<8;i++) addLine(Array.from({length:40},()=>String.fromCharCode(0x30A0+Math.random()*96)).join(''), 'ok'); },
+      'ping': () => addLine(`PONG — Latência: ${Math.round(5+Math.random()*15)}ms`, 'ok'),
+      'scan': () => { addLine('Escaneando rede...', 'warn'); setTimeout(() => { addLine('Dispositivos: 7 encontrados', 'ok'); }, 500); },
+      'shutdown': () => { addLine('Encerrando sistemas...', 'warn'); setTimeout(() => WM.minimizeAll(), 1500); }
+    };
+    if (responses[cmd]) responses[cmd]();
+    else if (cmd) addLine(`Comando não encontrado: '${cmd}'. Digite 'help'.`, 'err');
+    input.value = '';
+  },
+
+  editor() {
+    const body = `
+      <div id="editor-body">
+        <div id="editor-toolbar">
+          <button class="editor-tool" onclick="VKB.toggle()">⌨ TECLADO</button>
+          <button class="editor-tool" onclick="APPS.editorNew()">✦ NOVO</button>
+          <button class="editor-tool" onclick="APPS.editorCopy()">⎘ COPIAR</button>
+        </div>
+        <div id="editor-doc" contenteditable="true" spellcheck="false">// J.A.R.V.I.S EDITOR
+// Use o teclado holográfico ou o mouse para digitar
+
+Iniciando protocolo de análise...
+Sistemas de IA: ONLINE
+Reconhecimento de gestos: ATIVO
+
+Digite aqui...</div>
+        <div id="editor-statusbar">
+          <span>MODO: INSERÇÃO</span>
+          <span id="ed-chars">CHARS: 0</span>
+          <span>UTF-8</span>
+          <span>JARVIS-EDIT 1.0</span>
+        </div>
+      </div>`;
+    WM.create('editor', '◈ EDITOR DE TEXTO', 200, 100, 480, 380, body);
+    const doc = $('editor-doc');
+    if (doc) {
+      doc.addEventListener('input', () => { $('ed-chars').textContent = `CHARS: ${doc.innerText.length}`; });
+    }
+    APPS.setEditorTarget('editor-doc');
+  },
+
+  editorTarget: null,
+  setEditorTarget(id) { this.editorTarget = id; },
+  editorNew() { const d = $('editor-doc'); if (d) d.innerText = ''; },
+  editorCopy() { const d = $('editor-doc'); if (d) { navigator.clipboard?.writeText(d.innerText); toast('TEXTO COPIADO'); }},
+
+  sysmon() {
+    const body = `
+      <div id="sysmon-body">
+        <div class="metric-card">
+          <div class="metric-label">CPU USAGE</div>
+          <div class="metric-value" id="cpu-val">0%</div>
+          <div class="metric-bar"><div class="metric-bar-fill" id="cpu-bar" style="width:0%"></div></div>
+          <div class="metric-sub" id="cpu-sub">4 cores — 3.8GHz</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">RAM</div>
+          <div class="metric-value" id="ram-val">0%</div>
+          <div class="metric-bar"><div class="metric-bar-fill" id="ram-bar" style="width:0%;background:linear-gradient(90deg,var(--orange),#ff9500)"></div></div>
+          <div class="metric-sub" id="ram-sub">16 GB DDR5</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">NETWORK</div>
+          <div class="metric-value" id="net-val">0ms</div>
+          <div class="metric-bar"><div class="metric-bar-fill" id="net-bar" style="width:0%;background:linear-gradient(90deg,var(--green),#00ff44)"></div></div>
+          <div class="metric-sub">Fibra 1Gbps</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">GPU TEMP</div>
+          <div class="metric-value" id="gpu-val">0°C</div>
+          <div class="metric-bar"><div class="metric-bar-fill" id="gpu-bar" style="width:0%;background:linear-gradient(90deg,#7c3aed,#a855f7)"></div></div>
+          <div class="metric-sub">RTX Holographic</div>
+        </div>
+        <div id="sysmon-chart-area">
+          <canvas id="sysmon-chart"></canvas>
+        </div>
+      </div>`;
+    WM.create('sysmon', '◈ MONITOR DO SISTEMA', 600, 80, 480, 420, body);
+    APPS.initSysmon();
+  },
+
+  sysHistory: { cpu: [], ram: [], net: [] },
+  sysInterval: null,
+
+  initSysmon() {
+    const canvas = $('sysmon-chart');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+
+    const update = () => {
+      const cpu = 30 + Math.random() * 50 + Math.sin(Date.now()/2000)*15;
+      const ram = 45 + Math.random() * 30;
+      const net = Math.round(5 + Math.random() * 40);
+      const gpu = 50 + Math.random() * 35;
+
+      $('cpu-val') && ($('cpu-val').textContent = Math.round(cpu) + '%');
+      $('ram-val') && ($('ram-val').textContent = Math.round(ram) + '%');
+      $('net-val') && ($('net-val').textContent = net + 'ms');
+      $('gpu-val') && ($('gpu-val').textContent = Math.round(gpu) + '°C');
+      $('cpu-bar') && ($('cpu-bar').style.width = cpu + '%');
+      $('ram-bar') && ($('ram-bar').style.width = ram + '%');
+      $('net-bar') && ($('net-bar').style.width = (net / 50 * 100) + '%');
+      $('gpu-bar') && ($('gpu-bar').style.width = gpu + '%');
+
+      const H = this.sysHistory;
+      H.cpu.push(cpu); H.ram.push(ram); H.net.push(net);
+      if (H.cpu.length > 60) { H.cpu.shift(); H.ram.shift(); H.net.shift(); }
+
+      // Draw chart
+      const area = $('sysmon-chart-area');
+      if (!area) return;
+      canvas.width = area.clientWidth - 16;
+      canvas.height = area.clientHeight - 16;
+      const cw = canvas.width, ch = canvas.height;
+      ctx.clearRect(0, 0, cw, ch);
+
+      // Grid lines
+      ctx.strokeStyle = 'rgba(0,212,255,0.07)'; ctx.lineWidth = 1;
+      [0.25, 0.5, 0.75, 1].forEach(f => {
+        ctx.beginPath(); ctx.moveTo(0, ch * f); ctx.lineTo(cw, ch * f); ctx.stroke();
+      });
+
+      // Lines
+      const drawLine = (data, color) => {
+        if (data.length < 2) return;
+        ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+        ctx.shadowBlur = 8; ctx.shadowColor = color;
+        ctx.beginPath();
+        data.forEach((v, i) => {
+          const x = (i / 59) * cw, y = ch - (v / 100) * ch;
+          i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        });
+        ctx.stroke(); ctx.shadowBlur = 0;
+      };
+
+      drawLine(H.cpu, 'rgba(0,212,255,0.9)');
+      drawLine(H.ram, 'rgba(255,107,53,0.9)');
+      drawLine(H.net.map(v => v / 50 * 100), 'rgba(0,255,136,0.9)');
+
+      // Legend
+      ctx.font = '9px Orbitron';
+      [['CPU', 'rgba(0,212,255,1)'], ['RAM', 'rgba(255,107,53,1)'], ['NET', 'rgba(0,255,136,1)']].forEach(([l, c], i) => {
+        ctx.fillStyle = c; ctx.fillText(l, 8 + i * 50, 14);
+      });
+    };
+
+    if (this.sysInterval) clearInterval(this.sysInterval);
+    this.sysInterval = setInterval(update, 500);
+    update();
+  },
+
+  browser() {
+    const body = `
+      <div id="browser-toolbar">
+        <button class="browser-nav-btn" onclick="$('browser-frame').contentWindow?.history.back()">◁</button>
+        <button class="browser-nav-btn" onclick="$('browser-frame').contentWindow?.history.forward()">▷</button>
+        <button class="browser-nav-btn" onclick="$('browser-frame').src=$('browser-frame').src">↻</button>
+        <input id="browser-url" value="https://www.wikipedia.org" placeholder="Digite uma URL..."/>
+        <button class="browser-nav-btn" style="min-width:50px;font-size:10px;letter-spacing:1px;font-family:var(--font-hud)" onclick="APPS.browserGo()">IR</button>
+      </div>
+      <div class="win-body" style="flex:1">
+        <iframe id="browser-frame" src="https://www.wikipedia.org" style="width:100%;height:100%;border:none;background:#fff" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>
+      </div>`;
+    WM.create('browser', '◈ NAVEGADOR', 120, 120, 640, 460, body);
+    const urlInput = $('browser-url');
+    if (urlInput) urlInput.addEventListener('keydown', e => { if (e.key === 'Enter') APPS.browserGo(); });
+  },
+
+  browserGo() {
+    const url = $('browser-url')?.value;
+    const frame = $('browser-frame');
+    if (url && frame) {
+      frame.src = url.startsWith('http') ? url : 'https://' + url;
+    }
+  },
+
+  player() {
+    const tracks = [
+      { title: 'Stark Protocol', artist: 'JARVIS AI', icon: '🤖', dur: 214 },
+      { title: 'Arc Reactor Core', artist: 'Iron Beats', icon: '⚡', dur: 183 },
+      { title: 'Holographic Rain', artist: 'Cyber Orchestra', icon: '🌊', dur: 256 },
+    ];
+    let current = 0, elapsed = 0, playing = false, interval = null;
+
+    const body = `
+      <div id="player-body">
+        <div class="player-art"><span id="player-icon">🤖</span></div>
+        <div class="player-track">
+          <div class="title" id="player-title">Stark Protocol</div>
+          <div class="artist" id="player-artist">JARVIS AI</div>
+        </div>
+        <canvas id="player-waveform" height="40"></canvas>
+        <div class="player-progress">
+          <div class="player-prog-bar"><div class="player-prog-fill" id="player-fill"></div></div>
+          <div class="player-times"><span id="player-elapsed">0:00</span><span id="player-dur">3:34</span></div>
+        </div>
+        <div class="player-controls">
+          <button class="player-btn" onclick="APPS.playerPrev()">⏮</button>
+          <button class="player-btn play" id="player-play-btn" onclick="APPS.playerToggle()">▶</button>
+          <button class="player-btn" onclick="APPS.playerNext()">⏭</button>
+        </div>
+      </div>`;
+    WM.create('player', '◈ PLAYER', 800, 250, 280, 320, body);
+
+    // Waveform
+    const wc = $('player-waveform'); if (!wc) return;
+    const wctx = wc.getContext('2d');
+    const drawWave = () => {
+      const W = wc.clientWidth; wc.width = W;
+      wctx.clearRect(0, 0, W, 40);
+      wctx.strokeStyle = 'rgba(0,212,255,0.7)'; wctx.lineWidth = 1.5;
+      wctx.shadowBlur = 6; wctx.shadowColor = 'var(--cyan)';
+      wctx.beginPath();
+      for (let x = 0; x < W; x++) {
+        const amp = playing ? (Math.sin(x * 0.08 + Date.now() * 0.005) * 12 + Math.random() * 5) : (Math.sin(x * 0.08) * 5);
+        wctx.lineTo(x, 20 + amp);
+      }
+      wctx.stroke(); wctx.shadowBlur = 0;
+    };
+    this._waveAnim = setInterval(drawWave, 40);
+
+    const fmt = s => `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+    this._playerUpdate = () => {
+      const t = tracks[current];
+      if ($('player-icon')) $('player-icon').textContent = t.icon;
+      if ($('player-title')) $('player-title').textContent = t.title;
+      if ($('player-artist')) $('player-artist').textContent = t.artist;
+      if ($('player-dur')) $('player-dur').textContent = fmt(t.dur);
+    };
+
+    this._playerToggle = () => {
+      playing = !playing;
+      const btn = $('player-play-btn');
+      if (btn) btn.textContent = playing ? '⏸' : '▶';
+      if (playing) {
+        interval = setInterval(() => {
+          elapsed++;
+          if (elapsed >= tracks[current].dur) { elapsed = 0; this._playerNext(); return; }
+          if ($('player-fill')) $('player-fill').style.width = (elapsed / tracks[current].dur * 100) + '%';
+          if ($('player-elapsed')) $('player-elapsed').textContent = fmt(elapsed);
+        }, 1000);
+      } else { clearInterval(interval); }
+    };
+    this._playerNext = () => { current = (current + 1) % tracks.length; elapsed = 0; this._playerUpdate(); };
+    this._playerPrev = () => { current = (current - 1 + tracks.length) % tracks.length; elapsed = 0; this._playerUpdate(); };
+    this._playerUpdate();
+  },
+  playerToggle() { this._playerToggle?.(); },
+  playerNext() { this._playerNext?.(); },
+  playerPrev() { this._playerPrev?.(); },
+
+  guide() {
+    const items = [
+      { icon: '☝️', title: 'CURSOR', desc: 'Mova o dedo indicador para controlar o cursor holográfico' },
+      { icon: '🤌', title: 'PINÇA — ARRASTAR', desc: 'Aproxime polegar + indicador sobre uma janela para agarrá-la e arrastar' },
+      { icon: '🤌', title: 'PINÇA — CLICAR', desc: 'Faça pinça sobre um botão ou tecla para ativá-la' },
+      { icon: '✌️', title: 'VITÓRIA — SCROLL', desc: 'Dois dedos para cima/baixo para rolar o conteúdo' },
+      { icon: '👊', title: 'PUNHO', desc: 'Fechar a mão minimiza todas as janelas' },
+      { icon: '🖐️', title: 'PALMA ABERTA', desc: 'Palma para câmera para pausar interações' },
+      { icon: '🤟', title: 'ROCK', desc: 'Gesto rock para abrir/fechar o teclado' },
+      { icon: '👆', title: 'HOVER', desc: 'Passe o cursor sobre teclas por 600ms para pressionar (dwell)' },
+    ];
+    const bodyHTML = `<div id="guide-body">${items.map(i => `
+      <div class="guide-item">
+        <div class="guide-icon">${i.icon}</div>
+        <div class="guide-text"><div class="title">${i.title}</div><div class="desc">${i.desc}</div></div>
+      </div>`).join('')}
+    </div>`;
+    WM.create('guide', '◈ GUIA DE GESTOS', 500, 200, 300, 400, bodyHTML);
+  }
+};
+
+// ══════════════════════════════════════════════════════════
+// VIRTUAL KEYBOARD
+// ══════════════════════════════════════════════════════════
+const VKB = {
+  visible: false,
+  rows: [
+    ['`','1','2','3','4','5','6','7','8','9','0','-','=','⌫'],
+    ['Q','W','E','R','T','Y','U','I','O','P','[',']','\\'],
+    ['A','S','D','F','G','H','J','K','L',';',"'",'↵'],
+    ['⇧','Z','X','C','V','B','N','M',',','.','/','⇧'],
+    ['CTRL','⌥','⌘','[ESPAÇO]','⌘','⌥','←','↑','↓','→']
+  ],
+  wide: ['⌫','↵','⇧','CTRL','⌥','⌘'],
+  xwide: ['[ESPAÇO]'],
+  caps: false,
+  dwellTime: 600,
+  dwellTarget: null,
+  dwellTimer: null,
+  dwellStart: 0,
+
+  init() {
+    const rows = $('vkb-rows');
+    this.rows.forEach(row => {
+      const div = document.createElement('div');
+      div.className = 'vkb-row';
+      row.forEach(key => {
+        const btn = document.createElement('div');
+        btn.className = 'vkb-key';
+        if (this.xwide.includes(key)) btn.classList.add('xwide');
+        else if (this.wide.includes(key)) btn.classList.add('wide');
+        if (['⌫','↵','⇧','CTRL','⌥','⌘','←','↑','↓','→'].includes(key)) btn.classList.add('fn-key');
+        btn.dataset.key = key;
+        btn.innerHTML = `${key === '[ESPAÇO]' ? 'ESPAÇO' : key}<div class="dwell-progress"></div>`;
+        btn.addEventListener('click', () => this.press(key));
+        div.appendChild(btn);
+      });
+      rows.appendChild(div);
+    });
+  },
+
+  show() { $('vkb').style.display = 'block'; this.visible = true; },
+  hide() { $('vkb').style.display = 'none'; this.visible = false; this.clearDwell(); },
+  toggle() { this.visible ? this.hide() : this.show(); },
+
+  press(key) {
+    // Visual feedback
+    const btn = document.querySelector(`[data-key="${key}"]`);
+    if (btn) { btn.classList.add('pressed'); setTimeout(() => btn.classList.remove('pressed'), 150); }
+
+    const target = $(APPS.editorTarget);
+    if (!target) return;
+    target.focus();
+
+    if (key === '⌫') {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount) {
+        const r = sel.getRangeAt(0);
+        if (r.collapsed) { document.execCommand('delete'); }
+        else document.execCommand('deleteContent');
+      }
+    } else if (key === '↵') {
+      document.execCommand('insertText', false, '\n');
+    } else if (key === '⇧') {
+      this.caps = !this.caps;
+      document.querySelectorAll('.vkb-key:not(.fn-key)').forEach(b => {
+        if (b.dataset.key.length === 1) b.innerHTML = (this.caps ? b.dataset.key.toUpperCase() : b.dataset.key.toLowerCase()) + '<div class="dwell-progress"></div>';
+      });
+    } else if (key === '[ESPAÇO]') {
+      document.execCommand('insertText', false, ' ');
+    } else if (key.length === 1) {
+      const ch = this.caps ? key.toUpperCase() : key.toLowerCase();
+      document.execCommand('insertText', false, ch);
+    }
+  },
+
+  // Called by hand controller
+  onCursorMove(x, y) {
+    if (!this.visible) return;
+    const keyEl = this.getKeyAt(x, y);
+    if (keyEl !== this.dwellTarget) {
+      this.clearDwell();
+      if (keyEl) this.startDwell(keyEl);
+    }
+  },
+
+  getKeyAt(x, y) {
+    const els = document.elementsFromPoint(x, y);
+    for (const el of els) {
+      if (el.classList.contains('vkb-key')) return el;
+    }
+    return null;
+  },
+
+  startDwell(el) {
+    this.dwellTarget = el;
+    this.dwellStart = Date.now();
+    el.classList.add('hover-active');
+    const bar = el.querySelector('.dwell-progress');
+    const update = () => {
+      if (!this.dwellTarget) return;
+      const elapsed = Date.now() - this.dwellStart;
+      const pct = Math.min(100, elapsed / this.dwellTime * 100);
+      if (bar) bar.style.width = pct + '%';
+      if (elapsed >= this.dwellTime) { this.press(el.dataset.key); this.clearDwell(); return; }
+      this.dwellTimer = requestAnimationFrame(update);
+    };
+    this.dwellTimer = requestAnimationFrame(update);
+  },
+
+  clearDwell() {
+    if (this.dwellTarget) {
+      this.dwellTarget.classList.remove('hover-active');
+      const bar = this.dwellTarget.querySelector('.dwell-progress');
+      if (bar) bar.style.width = '0%';
+    }
+    cancelAnimationFrame(this.dwellTimer);
+    this.dwellTarget = null;
+  }
+};
+
+// ══════════════════════════════════════════════════════════
+// HAND CURSOR + GESTURE SYSTEM
+// ══════════════════════════════════════════════════════════
+const HC = {
+  x: window.innerWidth / 2,
+  y: window.innerHeight / 2,
+  smoothX: window.innerWidth / 2,
+  smoothY: window.innerHeight / 2,
+  pinching: false,
+  gesture: 'none',
+  fps: 0, frames: 0, lastFPSTime: performance.now(),
+  handEl: $('hand-cursor'),
+  dwellEl: $('dwell-ring'),
+  dwellCircle: $('dwell-circle'),
+
+  SMOOTH: 0.18, // lower = smoother but slower
+
+  update(lms) {
+    if (!lms || lms.length === 0) return;
+    const lm = lms[0]; // Primary hand
+
+    // Index tip
+    const tip = lm[8];
+    this.x = (1 - tip.x) * window.innerWidth;
+    this.y = tip.y * window.innerHeight;
+    // Smooth
+    this.smoothX += (this.x - this.smoothX) * this.SMOOTH;
+    this.smoothY += (this.y - this.smoothY) * this.SMOOTH;
+
+    // Pinch detection
+    const dx = lm[4].x - lm[8].x, dy = lm[4].y - lm[8].y;
+    const wasPinching = this.pinching;
+    this.pinching = Math.sqrt(dx*dx + dy*dy) < 0.05;
+
+    // Update cursor
+    this.handEl.style.left = this.smoothX + 'px';
+    this.handEl.style.top = this.smoothY + 'px';
+    this.handEl.style.display = 'flex';
+    this.handEl.classList.toggle('pinching', this.pinching);
+
+    // Gesture
+    this.gesture = GESTURE.detect(lm);
+    $('hud-gesture').textContent = this.gesture.toUpperCase();
+    $('hud-hands').textContent = lms.length;
+    const pill = $('gesture-pill'), gtext = $('gesture-text');
+    pill.classList.toggle('active', this.gesture !== 'none');
+    gtext.textContent = GESTURE.names[this.gesture] || this.gesture.toUpperCase();
+
+    // Gesture actions
+    this.handleGesture(wasPinching, lm);
+
+    // VKB hover
+    VKB.onCursorMove(this.smoothX, this.smoothY);
+
+    // FPS
+    this.frames++;
+    const now = performance.now();
+    if (now - this.lastFPSTime > 600) {
+      this.fps = Math.round(this.frames * 1000 / (now - this.lastFPSTime));
+      this.frames = 0; this.lastFPSTime = now;
+      $('hud-fps').textContent = this.fps;
+    }
+  },
+
+  handleGesture(wasPinching, lm) {
+    const pinchStart = this.pinching && !wasPinching;
+    const pinchEnd = !this.pinching && wasPinching;
+
+    if (this.gesture === 'fist' && pinchStart) {
+      WM.minimizeAll();
     }
 
-    if (isPinching && activeWindow) {
-        activeWindow.style.left = x - 150 + "px";
-        activeWindow.style.top = y - 20 + "px";
+    if (this.gesture === 'rock' && pinchStart) {
+      VKB.toggle();
+      toast('TECLADO HOLOGRÁFICO ' + (VKB.visible ? 'ATIVADO' : 'DESATIVADO'));
     }
+
+    // Dragging
+    if (pinchStart) {
+      const winId = WM.getWindowAtPoint(this.smoothX, this.smoothY);
+      if (winId && WM.isTitleBar(this.smoothX, this.smoothY, winId)) {
+        WM.startHandDrag(winId, this.smoothX, this.smoothY);
+        toast('ARRASTAR: ' + winId.toUpperCase());
+      }
+    }
+    if (this.pinching && WM.handDrag) {
+      WM.updateHandDrag(this.smoothX, this.smoothY);
+    }
+    if (pinchEnd) {
+      WM.endHandDrag();
+    }
+
+    // Scroll (peace gesture)
+    if (this.gesture === 'peace' && lm) {
+      const tip8 = lm[8], tip12 = lm[12];
+      // not implemented yet, could scroll focused window
+    }
+  },
+
+  noHandTimeout: null,
+  onNoHand() {
+    clearTimeout(this.noHandTimeout);
+    this.noHandTimeout = setTimeout(() => {
+      this.handEl.style.display = 'none';
+      $('hud-gesture').textContent = '—';
+      $('hud-hands').textContent = '0';
+      const pill = $('gesture-pill');
+      pill.classList.remove('active');
+      $('gesture-text').textContent = 'AGUARDANDO';
+    }, 300);
+  }
+};
+
+// ══════════════════════════════════════════════════════════
+// GESTURE DETECTOR
+// ══════════════════════════════════════════════════════════
+const GESTURE = {
+  names: {
+    palm: '✋ PALMA', peace: '✌ VITÓRIA', point: '☝ PONTO',
+    rock: '🤟 ROCK', pinch: '🤌 PINÇA', fist: '👊 PUNHO', none: '—'
+  },
+  detect(lm) {
+    const tips = [4,8,12,16,20], bases = [2,6,10,14,18];
+    const ext = tips.map((t,i) => i===0 ? lm[t].x < lm[bases[0]].x : lm[t].y < lm[bases[i]].y);
+    const count = ext.slice(1).filter(Boolean).length;
+    const dx = lm[4].x - lm[8].x, dy = lm[4].y - lm[8].y;
+    const pinchDist = Math.sqrt(dx*dx+dy*dy);
+    if (count === 0 && !ext[0]) return 'fist';
+    if (pinchDist < 0.05) return 'pinch';
+    if (count >= 4) return 'palm';
+    if (count === 1 && ext[1]) return 'point';
+    if (count === 2 && ext[1] && ext[2]) return 'peace';
+    if (ext[1] && !ext[2] && !ext[3] && ext[4]) return 'rock';
+    return 'none';
+  }
+};
+
+// ══════════════════════════════════════════════════════════
+// CAMERA LANDMARK OVERLAY
+// ══════════════════════════════════════════════════════════
+const OVERLAY = {
+  canvas: $('cam-overlay-canvas'),
+  get ctx() { return this.canvas.getContext('2d'); },
+  draw(hands) {
+    const c = this.canvas, ctx = this.ctx;
+    c.width = 200; c.height = 150;
+    ctx.clearRect(0, 0, 200, 150);
+    if (!hands) return;
+    const CONNECTIONS = [
+      [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],
+      [0,9],[9,10],[10,11],[11,12],[0,13],[13,14],[14,15],[15,16],
+      [0,17],[17,18],[18,19],[19,20],[5,9],[9,13],[13,17]
+    ];
+    hands.forEach(lm => {
+      ctx.strokeStyle = 'rgba(0,212,255,0.6)'; ctx.lineWidth = 1;
+      CONNECTIONS.forEach(([a,b]) => {
+        ctx.beginPath();
+        ctx.moveTo(lm[a].x*200, lm[a].y*150);
+        ctx.lineTo(lm[b].x*200, lm[b].y*150);
+        ctx.stroke();
+      });
+      lm.forEach((p,i) => {
+        ctx.beginPath(); ctx.arc(p.x*200, p.y*150, i===0?3:1.5, 0, Math.PI*2);
+        ctx.fillStyle = i===8 ? 'var(--orange)' : 'var(--cyan)';
+        ctx.shadowBlur = 6; ctx.shadowColor = i===8 ? 'var(--orange)' : 'var(--cyan)';
+        ctx.fill(); ctx.shadowBlur = 0;
+      });
+    });
+  }
+};
+
+// ══════════════════════════════════════════════════════════
+// MEDIAPIPE INIT
+// ══════════════════════════════════════════════════════════
+function initMediaPipe() {
+  const video = $('cam-video');
+
+  const hands = new Hands({
+    locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`
+  });
+  hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.65, minTrackingConfidence: 0.6 });
+
+  hands.onResults(results => {
+    const lms = results.multiHandLandmarks;
+    OVERLAY.draw(lms);
+    if (lms && lms.length > 0) {
+      HC.update(lms);
+    } else {
+      HC.onNoHand();
+    }
+  });
+
+  const camera = new Camera(video, {
+    onFrame: async () => { await hands.send({ image: video }); },
+    width: 640, height: 480
+  });
+  camera.start().then(() => {
+    $('hud-status').textContent = 'ONLINE';
+    toast('SISTEMAS INICIALIZADOS — BEM-VINDO, STARK');
+    // Auto-launch some windows
+    setTimeout(() => APPS.launch('guide'), 400);
+    setTimeout(() => APPS.launch('terminal'), 800);
+    setTimeout(() => APPS.launch('sysmon'), 1200);
+  });
 }
 
-function handleClick(x, y) {
-    const element = document.elementFromPoint(x, y);
-
-    if (element.classList.contains("window")) {
-        activeWindow = element;
-    }
-    if (element.classList.contains("key")) {
-        element.click();
-    }
-}
-
-const hands = new Hands({
-    locateFile: (file) =>
-        `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+// ══════════════════════════════════════════════════════════
+// BOOT SEQUENCE
+// ══════════════════════════════════════════════════════════
+$('perm-start').addEventListener('click', async () => {
+  const btn = $('perm-start'), bar = $('perm-bar'), loading = $('perm-loading');
+  btn.textContent = 'INICIALIZANDO...'; loading.style.display = 'block';
+  try {
+    await navigator.mediaDevices.getUserMedia({ video: true });
+    bar.style.width = '40%';
+    setTimeout(() => { bar.style.width = '70%'; }, 300);
+    setTimeout(() => { bar.style.width = '100%'; }, 800);
+    setTimeout(() => {
+      const ps = $('perm-screen');
+      ps.style.transition = 'opacity 0.6s'; ps.style.opacity = '0';
+      setTimeout(() => ps.remove(), 600);
+      VKB.init();
+      initMediaPipe();
+    }, 1200);
+  } catch (e) {
+    btn.textContent = '✕ PERMISSÃO NEGADA';
+    btn.style.borderColor = 'var(--red)'; btn.style.color = 'var(--red)';
+    bar.style.background = 'var(--red)'; bar.style.width = '100%';
+  }
 });
 
-hands.setOptions({
-    maxNumHands: 1,
-    minDetectionConfidence: 0.7,
-    minTrackingConfidence: 0.7
+// ══════════════════════════════════════════════════════════
+// KEYBOARD SHORTCUTS
+// ══════════════════════════════════════════════════════════
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') WM.minimizeAll();
+  if (e.ctrlKey && e.key === 'k') VKB.toggle();
 });
 
-hands.onResults(onResults);
-
-const camera = new Camera(videoElement, {
-    onFrame: async () => {
-        await hands.send({ image: videoElement });
-    },
-    width: 640,
-    height: 480
+// Mouse fallback for testing
+document.addEventListener('mousemove', e => {
+  if (!$('perm-screen')) {
+    HC.smoothX = e.clientX; HC.smoothY = e.clientY;
+    HC.handEl.style.left = e.clientX + 'px';
+    HC.handEl.style.top = e.clientY + 'px';
+    VKB.onCursorMove(e.clientX, e.clientY);
+  }
 });
-
-camera.start();
 </script>
-
 </body>
 </html>
